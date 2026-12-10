@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.features.teachers.model import Teacher
 from app.features.sessions.model import CourseSession
+from app.features.auth.model import User
 
 
 def get_teachers(db: Session):
@@ -77,6 +78,13 @@ def update_teacher(db: Session, teacher_id: int, data):
 
 def delete_teacher(db: Session, teacher_id: int):
     teacher = get_teacher(db, teacher_id)
+
+    linked_user = db.query(User.id).filter(User.teacher_id == teacher_id).first()
+    if linked_user:
+        raise HTTPException(
+            status_code=409,
+            detail="این معلم دارای حساب کاربری است؛ ابتدا حساب کاربری او را تعیین تکلیف کنید.",
+        )
 
     existing_sessions = (
         db.query(CourseSession)

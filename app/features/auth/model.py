@@ -20,7 +20,16 @@ def utcnow_naive() -> datetime:
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
-        CheckConstraint("role IN ('admin', 'student')", name="ck_users_role"),
+        CheckConstraint(
+            "role IN ('admin', 'teacher', 'student')",
+            name="ck_users_role",
+        ),
+        CheckConstraint(
+            "(role = 'admin' AND student_id IS NULL AND teacher_id IS NULL) OR "
+            "(role = 'student' AND student_id IS NOT NULL AND teacher_id IS NULL) OR "
+            "(role = 'teacher' AND teacher_id IS NOT NULL AND student_id IS NULL)",
+            name="ck_users_role_binding",
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -30,6 +39,13 @@ class User(Base):
     student_id = Column(
         Integer,
         ForeignKey("students.id", ondelete="RESTRICT"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+    teacher_id = Column(
+        Integer,
+        ForeignKey("teachers.id", ondelete="RESTRICT"),
         nullable=True,
         unique=True,
         index=True,

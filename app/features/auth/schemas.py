@@ -34,3 +34,14 @@ class UserStatusUpdate(BaseModel):
 
 class UserPasswordUpdate(BaseModel):
     password: str = Field(min_length=8, max_length=128)
+
+
+class TeacherUserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=100, pattern=r"^[a-zA-Z0-9_.-]+$")
+    password: str = Field(min_length=8, max_length=128)
+    teacher_id: int = Field(gt=0)
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, value: str) -> str:
+        return value.strip().lower()

@@ -60,12 +60,14 @@ def create_access_token(
     user_id: int = 1,
     role: str = "admin",
     student_id: int | None = None,
+    teacher_id: int | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload = {
         "sub": str(user_id),
         "role": role,
         "student_id": student_id,
+        "teacher_id": teacher_id,
         "type": "access",
         "iat": now,
         "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
@@ -78,7 +80,7 @@ def hash_refresh_token(token: str) -> str:
 
 
 def issue_token_pair(db: Session, user: User) -> tuple[str, str]:
-    access_token = create_access_token(user.id, user.role, user.student_id)
+    access_token = create_access_token(user.id, user.role, user.student_id, user.teacher_id)
     refresh_token = secrets.token_urlsafe(48)
     db.add(
         AuthSession(
@@ -119,7 +121,7 @@ def rotate_refresh_token(db: Session, refresh_token: str) -> tuple[str, str]:
         )
     )
     db.commit()
-    return create_access_token(user.id, user.role, user.student_id), new_refresh_token
+    return create_access_token(user.id, user.role, user.student_id, user.teacher_id), new_refresh_token
 
 
 def revoke_refresh_token(db: Session, refresh_token: str | None) -> None:
@@ -163,16 +165,17 @@ def decode_access_token(token: str) -> dict:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if payload.get("type") != "access" or payload.get("role") not in {"admin", "student"}:
+    if payload.get("type") != "access" or payload.get("role") not in {"admin", "teacher", "student"}:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="نوع توکن معتبر نیست",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if payload.get("role") == "student" and not payload.get("student_id"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="توکن دانش‌آموز معتبر نیست",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    role = payload.get("role")
+    if role == "student" and (not payload.get("student_id") or payload.get("teacher_id") is not None):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="توکن دانش‌آموز معتبر نیست", headers={"WWW-Authenticate": "Bearer"})
+    if role == "teacher" and (not payload.get("teacher_id") or payload.get("student_id") is not None):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="توکن معلم معتبر نیست", headers={"WWW-Authenticate": "Bearer"})
+    if role == "admin" and (payload.get("student_id") is not None or payload.get("teacher_id") is not None):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="توکن مدیر معتبر نیست", headers={"WWW-Authenticate": "Bearer"})
     return payload

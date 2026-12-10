@@ -14,6 +14,8 @@ from app.features.course_enrollments.router import router as course_enrollments_
 from app.features.wallets.router import router as wallets_router
 from app.features.reports.router import router as reports_router
 from app.features.auth.router import router as auth_router
+from app.features.teacher_portal.router import router as teacher_portal_router
+from app.features.student_portal.router import router as student_portal_router
 
 app = FastAPI(
     title="Sepas Academy API",
@@ -38,6 +40,8 @@ app.add_middleware(
 
 # Register feature routers
 app.include_router(auth_router)
+app.include_router(teacher_portal_router)
+app.include_router(student_portal_router)
 app.include_router(teachers_router)
 app.include_router(lessons_router)
 app.include_router(classrooms_router)

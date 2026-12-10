@@ -1,5 +1,6 @@
 from app.core.config import REFRESH_COOKIE_NAME
-from app.features.auth.service import create_access_token
+from app.features.auth.service import create_access_token, hash_password
+from app.features.auth.model import User
 from app.database.session import get_db
 
 
@@ -45,11 +46,29 @@ def test_protected_endpoint_accepts_admin_access_token(client):
 
 
 def test_protected_endpoint_rejects_student_access_token(client):
-    response = client.get(
-        "/api/teachers",
-        headers={"Authorization": f"Bearer {create_access_token(user_id=2, role='student', student_id=1)}"},
-    )
-    assert response.status_code == 403
+    from app.features.students.model import Student
+    from app.main import app
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+    student = Student(first_name="Role", last_name="Student", national_code="1234567891", grade="10", field="math", father_name="Parent", phone="09120000000")
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    student_id = student.id
+    db.add(User(id=2, username="role-student", password_hash=hash_password("student-pass-123"), role="student", student_id=student_id, is_active=True))
+    db.commit()
+    db.close()
+    try:
+        response = client.get(
+            "/api/teachers",
+            headers={"Authorization": f"Bearer {create_access_token(user_id=2, role='student', student_id=student_id)}"},
+        )
+        assert response.status_code == 403
+    finally:
+        try:
+            next(db_generator)
+        except StopIteration:
+            pass
 
 
 def test_protected_endpoint_rejects_invalid_token(client):
@@ -141,6 +160,8 @@ def test_student_can_access_only_own_profile_endpoint(client):
     db.commit()
     db.refresh(student)
     student_id = student.id
+    db.add(User(id=22, username="profile-student", password_hash=hash_password("student-pass-123"), role="student", student_id=student_id, is_active=True))
+    db.commit()
     db.close()
     try:
         token = create_access_token(user_id=22, role="student", student_id=student_id)

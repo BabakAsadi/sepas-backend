@@ -13,6 +13,7 @@ from app.features.auth.model import User
 from app.features.auth.schemas import (
     LoginPayload,
     StudentUserCreate,
+    TeacherUserCreate,
     TokenResponse,
     UserPasswordUpdate,
     UserStatusUpdate,
@@ -25,6 +26,8 @@ from app.features.auth.service import (
     rotate_refresh_token,
 )
 from app.features.students.model import Student
+from app.features.teachers.model import Teacher
+from app.core.security import get_current_user_payload
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -96,6 +99,14 @@ def logout(
     return response
 
 
+@router.get("/me")
+def get_me(current_user: dict = Depends(get_current_user_payload), db: Session = Depends(get_db)):
+    user = db.get(User, int(current_user["sub"]))
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="حساب کاربری فعال نیست")
+    return user_to_dict(user)
+
+
 @router.post("/users", status_code=status.HTTP_201_CREATED)
 def create_student_user(
     payload: StudentUserCreate,
@@ -116,6 +127,33 @@ def create_student_user(
         password_hash=hash_password(payload.password),
         role="student",
         student_id=student.id,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_to_dict(user)
+
+
+@router.post("/users/teachers", status_code=status.HTTP_201_CREATED)
+def create_teacher_user(
+    payload: TeacherUserCreate,
+    db: Session = Depends(get_db),
+    _admin: dict = Depends(get_current_admin),
+):
+    teacher = db.get(Teacher, payload.teacher_id)
+    if teacher is None:
+        raise HTTPException(status_code=404, detail="معلم پیدا نشد")
+    if db.query(User).filter(User.username == payload.username).first():
+        raise HTTPException(status_code=409, detail="این نام کاربری قبلاً ثبت شده است")
+    if db.query(User).filter(User.teacher_id == teacher.id).first():
+        raise HTTPException(status_code=409, detail="این معلم قبلاً حساب کاربری دارد")
+
+    user = User(
+        username=payload.username,
+        password_hash=hash_password(payload.password),
+        role="teacher",
+        teacher_id=teacher.id,
         is_active=True,
     )
     db.add(user)
@@ -188,6 +226,7 @@ def user_to_dict(user: User) -> dict:
         "username": user.username,
         "role": user.role,
         "student_id": user.student_id,
+        "teacher_id": user.teacher_id,
         "is_active": bool(user.is_active),
         "created_at": user.created_at,
     }
