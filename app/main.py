@@ -1,3 +1,4 @@
+from app.features.teacher_finance.router import router as teacher_finance_router
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -39,6 +40,7 @@ app.add_middleware(
 
 
 # Register feature routers
+app.include_router(teacher_finance_router)
 app.include_router(auth_router)
 app.include_router(teacher_portal_router)
 app.include_router(student_portal_router)

@@ -13,3 +13,5 @@ from app.features.course_enrollments.model import CourseEnrollment
 from app.features.wallets.model import StudentWallet, WalletTransaction
 
 from app.features.auth.model import AuthSession, User
+
+from app.features.teacher_finance.model import TeacherContract, TeacherPayment

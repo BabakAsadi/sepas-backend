@@ -98,5 +98,9 @@ def delete_teacher(db: Session, teacher_id: int):
             detail="این دبیر دارای جلسه ثبت‌شده است؛ ابتدا جلسات او را تعیین تکلیف کنید.",
         )
 
+    from app.features.teacher_finance.model import TeacherContract
+    if db.query(TeacherContract.id).filter(TeacherContract.teacher_id == teacher_id).first():
+        raise HTTPException(409, "حذف رکورد دارای قرارداد مدرس امکان‌پذیر نیست.")
+
     db.delete(teacher)
     db.commit()

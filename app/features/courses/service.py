@@ -112,5 +112,9 @@ def delete_course(db: Session, course_id: int):
             detail="این دوره سابقه عضویت دانش‌آموز دارد و قابل حذف نیست.",
         )
 
+    from app.features.teacher_finance.model import TeacherContract
+    if db.query(TeacherContract.id).filter(TeacherContract.course_id == course_id).first():
+        raise HTTPException(409, "حذف رکورد دارای قرارداد مدرس امکان‌پذیر نیست.")
+
     db.delete(course)
     db.commit()
