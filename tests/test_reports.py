@@ -10,7 +10,7 @@ def setup_report_data(client):
         "name": "ریاضی", "grade": "دهم", "field": "ریاضی"
     }).json()
     today = date.today()
-    session_date = today - timedelta(days=(today.weekday() - 5) % 7)
+    session_date = today - timedelta(days=((today.weekday() - 5) % 7 or 7))
     course = client.post("/api/courses", headers=ADMIN_HEADERS, json={
         "title": "ریاضی دهم",
         "lesson_id": lesson["id"],
@@ -31,8 +31,9 @@ def setup_report_data(client):
         "weekday": "شنبه",
         "start_time": "16:00",
         "end_time": "17:30",
+        "kind": "fixed", "rate": 100000,
         "effective_from": session_date.isoformat(),
-        "effective_until": None,
+        "effective_until": session_date.isoformat(),
     })
     assert schedule.status_code == 201, schedule.text
 

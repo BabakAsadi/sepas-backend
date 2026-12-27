@@ -11,3 +11,6 @@ class CourseSchedulePayload(BaseModel):
     end_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
     effective_from: date
     effective_until: date | None = None
+
+    kind: str | None = None
+    rate: int | None = Field(default=None, strict=True)

@@ -14,6 +14,10 @@ def schedule_to_dict(item):
         "id": item.id,
         "course_id": item.course_id,
         "course_title": item.course.title,
+        "course_status": item.course.status,
+        "contract_id": item.contract_id,
+        "kind": item.contract.kind if item.contract else None,
+        "rate": item.contract.rate if item.contract else None,
         "teacher_id": item.teacher_id,
         "teacher_name": f"{item.teacher.first_name} {item.teacher.last_name}",
         "classroom_id": item.classroom_id,
@@ -22,7 +26,9 @@ def schedule_to_dict(item):
         "start_time": item.start_time,
         "end_time": item.end_time,
         "effective_from": item.effective_from.isoformat(),
-        "effective_until": item.effective_until.isoformat() if item.effective_until else None,
+        "effective_until": item.effective_until.isoformat()
+        if item.effective_until
+        else None,
         "created_at": item.created_at.isoformat() if item.created_at else None,
     }
 
@@ -45,22 +51,36 @@ def list_schedules(
         )
     ]
 
+
 @router.get("/{schedule_id}")
-def get_schedule(schedule_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+def get_schedule(
+    schedule_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)
+):
     return schedule_to_dict(service.get_schedule(db, schedule_id))
 
 
 @router.post("", status_code=201)
-def create_schedule(data: CourseSchedulePayload, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+def create_schedule(
+    data: CourseSchedulePayload,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
     return schedule_to_dict(service.create_schedule(db, data))
 
 
 @router.put("/{schedule_id}")
-def update_schedule(schedule_id: int, data: CourseSchedulePayload, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+def update_schedule(
+    schedule_id: int,
+    data: CourseSchedulePayload,
+    db: Session = Depends(get_db),
+    _admin=Depends(get_current_admin),
+):
     return schedule_to_dict(service.update_schedule(db, schedule_id, data))
 
 
 @router.delete("/{schedule_id}")
-def delete_schedule(schedule_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)):
+def delete_schedule(
+    schedule_id: int, db: Session = Depends(get_db), _admin=Depends(get_current_admin)
+):
     service.delete_schedule(db, schedule_id)
     return {"message": "برنامه هفتگی با موفقیت حذف شد."}

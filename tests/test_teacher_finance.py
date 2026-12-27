@@ -10,8 +10,8 @@ URL = "/api/teacher-finance"
 def setup(client, kind="percentage", rate=4000, start=None):
     course, _, _, occurrence = setup_enrollment_and_occurrence(client, start)
     payload = dict(teacher_id=occurrence["teacher_id"], course_id=course["id"], kind=kind, rate=rate)
-    response = client.post(URL + "/contracts", headers=ADMIN_HEADERS, json=payload)
-    assert response.status_code == 201, response.text
+    response = client.post(URL + f"/contracts/{row(client)['contract_id']}/edit", headers=ADMIN_HEADERS, json=payload)
+    assert response.status_code == 200, response.text
     assert client.post(URL + "/contracts", headers=ADMIN_HEADERS, json=payload).status_code == 409
     return response.json()["id"], occurrence
 
@@ -82,7 +82,7 @@ def test_moved_session_and_cutoff(client):
 
 def test_missing_contract_and_invalid_rates(client):
     course, _, _, occurrence = setup_enrollment_and_occurrence(client)
-    assert row(client)["earned"] is None
+    assert row(client)["earned"] == 100000
     for kind, rate in [("percentage", 10001), ("fixed", 0), ("owner", 1), ("combined", 100)]:
         response = client.post(URL + "/contracts", headers=ADMIN_HEADERS, json=dict(
             course_id=course["id"], teacher_id=occurrence["teacher_id"], kind=kind, rate=rate))

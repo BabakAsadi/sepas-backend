@@ -6,6 +6,7 @@ from app.database.base import Base
 
 class Student(Base):
     __tablename__ = "students"
+    avatar = Column(String(48), nullable=True)
 
     __table_args__ = (
         UniqueConstraint(

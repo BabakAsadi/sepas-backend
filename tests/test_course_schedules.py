@@ -44,6 +44,7 @@ def schedule_payload(course_id, teacher_id, classroom_id, **overrides):
         "weekday": "شنبه",
         "start_time": "16:00",
         "end_time": "17:30",
+        "kind": "fixed", "rate": 100000,
         "effective_from": "2026-09-01",
         "effective_until": None,
     }
@@ -418,7 +419,7 @@ def test_cannot_delete_schedule_after_occurrences_exist(client):
     from datetime import date, timedelta
 
     today = date.today()
-    last_sat = today - timedelta(days=(today.weekday() - 5) % 7)
+    last_sat = today - timedelta(days=((today.weekday() - 5) % 7 or 7))
 
     lesson = create_lesson(client)
 

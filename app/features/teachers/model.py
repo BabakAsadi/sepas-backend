@@ -5,6 +5,7 @@ from app.database.base import Base
 
 class Teacher(Base):
     __tablename__ = "teachers"
+    avatar = Column(String(48), nullable=True)
 
     id = Column(Integer, primary_key=True, index=True)
     first_name = Column(String, nullable=False)

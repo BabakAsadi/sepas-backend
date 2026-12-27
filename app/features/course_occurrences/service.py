@@ -16,7 +16,11 @@ PYTHON_WEEKDAY_BY_PERSIAN_INDEX = [5, 6, 0, 1, 2, 3, 4]
 
 def _schedule_dates(schedule: CourseSchedule, course: Course, through_date: date):
     start = max(schedule.effective_from, course.start_date)
-    end = min(schedule.effective_until, through_date) if schedule.effective_until else through_date
+    end = (
+        min(schedule.effective_until, through_date)
+        if schedule.effective_until
+        else through_date
+    )
     if end < start:
         return
 
@@ -30,15 +34,24 @@ def _schedule_dates(schedule: CourseSchedule, course: Course, through_date: date
         current += timedelta(days=7)
 
 
-
-
 def generate_occurrences(
     db: Session,
     through_date: date | None = None,
     course_id: int | None = None,
+    stats=None,
 ):
     """Idempotently generate occurrences for eligible courses up to through_date."""
 
+    from zoneinfo import ZoneInfo
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    try:
+        db.execute(text("UPDATE course_occurrences SET id=id WHERE 0"))
+    except OperationalError:
+        db.rollback()
+        raise HTTPException(409, "ثبت جلسات در حال انجام است.")
+    now = datetime.now(ZoneInfo("Asia/Tehran"))
     if course_id is not None:
         course = db.get(Course, course_id)
 
@@ -47,45 +60,52 @@ def generate_occurrences(
 
         if course.status == "completed":
             raise HTTPException(
-                409,
-                "برای دوره اتمام‌یافته امکان تولید جلسه وجود ندارد."
+                409, "برای دوره اتمام‌یافته امکان تولید جلسه وجود ندارد."
             )
 
-        if course.status not in ("pending", "active"):
+        if course.status != "active":
             raise HTTPException(409, "وضعیت دوره برای تولید جلسه معتبر نیست.")
 
         courses = [course]
     else:
         courses = (
-            db.query(Course)
-            .filter(Course.status.in_(("pending", "active")))
-            .order_by(Course.id)
-            .all()
+            db.query(Course).filter(Course.status == "active").order_by(Course.id).all()
         )
 
-    through_date = through_date or date.today()
+    through_date = min(through_date or now.date(), now.date())
+    if stats is None:
+        stats = {}
+    stats.update(checked=len(courses), skipped=0, without_schedule=0)
     created = []
 
-    for course in courses:
-        schedules = (
-            db.query(CourseSchedule)
-            .filter(CourseSchedule.course_id == course.id)
-            .order_by(CourseSchedule.id)
-            .all()
-        )
+    from collections import defaultdict
 
+    schedules_by_course = defaultdict(list)
+    course_ids = [c.id for c in courses]
+    for schedule in (
+        db.query(CourseSchedule)
+        .filter(CourseSchedule.course_id.in_(course_ids))
+        .order_by(CourseSchedule.id)
+    ):
+        schedules_by_course[schedule.course_id].append(schedule)
+    existing = set(
+        db.query(CourseOccurrence.course_schedule_id, CourseOccurrence.scheduled_date)
+        .filter(CourseOccurrence.course_id.in_(course_ids))
+        .all()
+    )
+    for course in courses:
+        schedules = schedules_by_course[course.id]
+        if not schedules:
+            stats["without_schedule"] += 1
         for schedule in schedules:
             for scheduled_date in _schedule_dates(schedule, course, through_date):
-                exists = (
-                    db.query(CourseOccurrence.id)
-                    .filter(
-                        CourseOccurrence.course_schedule_id == schedule.id,
-                        CourseOccurrence.scheduled_date == scheduled_date,
-                    )
-                    .first()
-                )
-
-                if exists:
+                if (
+                    scheduled_date == now.date()
+                    and time.fromisoformat(schedule.end_time) >= now.time()
+                ):
+                    continue
+                if (schedule.id, scheduled_date) in existing:
+                    stats["skipped"] += 1
                     continue
 
                 occurrence = CourseOccurrence(
@@ -103,12 +123,17 @@ def generate_occurrences(
                 db.add(occurrence)
                 created.append(occurrence)
 
+    db.flush()
+    ids = [item.id for item in created]
     db.commit()
-
-    for item in created:
-        db.refresh(item)
-
-    return created
+    if not ids:
+        return []
+    return (
+        _occurrence_query(db)
+        .filter(CourseOccurrence.id.in_(ids))
+        .order_by(CourseOccurrence.id)
+        .all()
+    )
 
 
 def _occurrence_query(db: Session):
@@ -132,7 +157,9 @@ def get_occurrences(
         query = query.filter(CourseOccurrence.session_date >= from_date)
     if to_date is not None:
         query = query.filter(CourseOccurrence.session_date <= to_date)
-    return query.order_by(CourseOccurrence.session_date, CourseOccurrence.start_time).all()
+    return query.order_by(
+        CourseOccurrence.session_date, CourseOccurrence.start_time
+    ).all()
 
 
 def get_occurrence(db: Session, occurrence_id: int):
@@ -142,35 +169,46 @@ def get_occurrence(db: Session, occurrence_id: int):
     return item
 
 
-def update_occurrence_status(db: Session, occurrence_id: int, data: OccurrenceStatusPayload):
+def update_occurrence_status(
+    db: Session, occurrence_id: int, data: OccurrenceStatusPayload
+):
     item = db.get(CourseOccurrence, occurrence_id)
     if not item:
         raise HTTPException(404, NOT_FOUND)
 
-   
     if data.status == "moved":
         if data.session_date is None or data.session_date == item.scheduled_date:
             raise HTTPException(422, "تاریخ جدید جلسه باید با تاریخ اصلی متفاوت باشد.")
-        conflicts = db.query(CourseOccurrence).filter(
-            CourseOccurrence.id != item.id,
-            CourseOccurrence.status != "cancelled",
-            CourseOccurrence.session_date == data.session_date,
-            CourseOccurrence.start_time < item.end_time,
-            CourseOccurrence.end_time > item.start_time,
-        ).all()
+        conflicts = (
+            db.query(CourseOccurrence)
+            .filter(
+                CourseOccurrence.id != item.id,
+                CourseOccurrence.status != "cancelled",
+                CourseOccurrence.session_date == data.session_date,
+                CourseOccurrence.start_time < item.end_time,
+                CourseOccurrence.end_time > item.start_time,
+            )
+            .all()
+        )
         for existing in conflicts:
             if existing.teacher_id == item.teacher_id:
-                raise HTTPException(409, "مدرس در تاریخ و ساعت انتخاب‌شده جلسه دیگری دارد.")
+                raise HTTPException(
+                    409, "مدرس در تاریخ و ساعت انتخاب‌شده جلسه دیگری دارد."
+                )
             if existing.classroom_id == item.classroom_id:
                 raise HTTPException(409, "کلاس در تاریخ و ساعت انتخاب‌شده رزرو شده است.")
         item.session_date = data.session_date
     elif data.status == "held":
         if data.session_date is not None and data.session_date != item.scheduled_date:
-            raise HTTPException(422, "برای تغییر تاریخ، وضعیت جلسه باید جابه‌جاشده باشد.")
+            raise HTTPException(
+                422, "برای تغییر تاریخ، وضعیت جلسه باید جابه‌جاشده باشد."
+            )
         item.session_date = item.scheduled_date
     else:  # cancelled: retain the moved date if it had already been rescheduled.
         if data.session_date is not None and data.session_date != item.session_date:
-            raise HTTPException(422, "برای تغییر تاریخ، وضعیت جلسه باید جابه‌جاشده باشد.")
+            raise HTTPException(
+                422, "برای تغییر تاریخ، وضعیت جلسه باید جابه‌جاشده باشد."
+            )
 
     item.status = data.status
     db.commit()

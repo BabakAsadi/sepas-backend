@@ -1,3 +1,4 @@
+from app.photos import router as photos_router
 from app.features.teacher_finance.router import router as teacher_finance_router
 
 from fastapi import FastAPI
@@ -72,3 +73,5 @@ def get_weekdays():
     from app.features.sessions.constants import WEEKDAYS
     return WEEKDAYS
 
+
+app.include_router(photos_router)

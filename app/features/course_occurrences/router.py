@@ -1,4 +1,3 @@
-
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -41,10 +40,7 @@ def list_occurrences(
     _admin=Depends(get_current_admin),
 ):
     if from_date and to_date and from_date > to_date:
-        raise HTTPException(
-            422,
-            "تاریخ شروع بازه نباید بعد از تاریخ پایان باشد."
-        )
+        raise HTTPException(422, "تاریخ شروع بازه نباید بعد از تاریخ پایان باشد.")
 
     return [
         occurrence_to_dict(item)
@@ -66,9 +62,12 @@ def generate_all_occurrences(
     db: Session = Depends(get_db),
     _admin=Depends(get_current_admin),
 ):
-    items = service.generate_occurrences(db)
+    stats = {}
+    items = service.generate_occurrences(db, stats=stats)
 
     return {
+        **stats,
+        "changed": len({i.course_id for i in items}),
         "created_count": len(items),
         "items": [occurrence_to_dict(item) for item in items],
     }

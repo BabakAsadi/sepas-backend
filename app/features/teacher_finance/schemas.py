@@ -18,9 +18,12 @@ class ContractInput(BaseModel):
         return self
 
 
-class PaymentInput(BaseModel):
-    contract_id: int = Field(gt=0)
+class TeacherPaymentInput(BaseModel):
     amount: int = Field(strict=True, gt=0, le=10**12)
     reference: str = Field(default="", max_length=100)
     note: str = Field(default="", max_length=300)
     request_id: UUID
+
+
+class PaymentInput(TeacherPaymentInput):
+    contract_id: int = Field(gt=0)

@@ -7,7 +7,7 @@ ADMIN_HEADERS = {"Authorization": f"Bearer {create_access_token()}"}
 
 def last_saturday():
     today = date.today()
-    return today - timedelta(days=(today.weekday() - 5) % 7)
+    return today - timedelta(days=((today.weekday() - 5) % 7 or 7))
 
 
 def setup_enrollment_and_occurrence(client, enrollment_start=None, *, scheduled_date=None):
@@ -45,6 +45,7 @@ def setup_enrollment_and_occurrence(client, enrollment_start=None, *, scheduled_
         "weekday": "شنبه",
         "start_time": "16:00",
         "end_time": "17:30",
+        "kind": "fixed", "rate": 100000,
         "effective_from": scheduled_date.isoformat(),
         "effective_until": scheduled_date.isoformat(),
     })

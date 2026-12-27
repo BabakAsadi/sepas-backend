@@ -11,7 +11,7 @@ ADMIN_HEADERS = {
 
 def last_saturday():
     today = date.today()
-    return today - timedelta(days=(today.weekday() - 5) % 7)
+    return today - timedelta(days=((today.weekday() - 5) % 7 or 7))
 
 
 def setup_active_schedule(client, weekday="شنبه", status="active"):
@@ -67,8 +67,9 @@ def setup_active_schedule(client, weekday="شنبه", status="active"):
             "weekday": weekday,
             "start_time": "16:00",
             "end_time": "17:30",
+            "kind": "fixed", "rate": 100000,
             "effective_from": last_saturday().isoformat(),
-            "effective_until": None,
+            "effective_until": (last_saturday()+timedelta(days=6)).isoformat(),
         },
     )
 
@@ -153,7 +154,7 @@ def test_generate_single_course_is_idempotent(client):
     assert second.json()["created_count"] == 0
 
 
-def test_generate_all_includes_pending_and_active_courses(client):
+def test_generate_all_excludes_pending_courses(client):
     active_course, _ = setup_active_schedule(client, status="active")
     pending_course, _ = setup_active_schedule(
         client,
@@ -168,7 +169,7 @@ def test_generate_all_includes_pending_and_active_courses(client):
 
     course_ids = {item["course_id"] for item in items}
     assert active_course["id"] in course_ids
-    assert pending_course["id"] in course_ids
+    assert pending_course["id"] not in course_ids
 
 
 def test_completed_course_does_not_generate_occurrences(client):

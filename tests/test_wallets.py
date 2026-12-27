@@ -237,6 +237,7 @@ def test_wallet_top_up_does_not_reduce_course_debt_until_allocated(client):
         "weekday": weekday_names[today.weekday()],
         "start_time": "16:00",
         "end_time": "17:30",
+        "kind": "fixed", "rate": 100000,
         "effective_from": (today - timedelta(days=7)).isoformat(),
         "effective_until": None,
     })

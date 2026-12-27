@@ -87,7 +87,7 @@ def add_occurrence(db, course, teacher, classroom, scheduled, *, actual=None, st
     return item
 
 
-def test_occurrence_generation_is_idempotent_for_pending_and_active_courses(db):
+def test_occurrence_generation_is_idempotent_for_active_courses_only(db):
     student, active, teacher, classroom = make_academy(db)
     _, pending, _, _ = make_academy_for_pending(db, teacher, classroom)
     today = date.today()
@@ -114,7 +114,7 @@ def test_occurrence_generation_is_idempotent_for_pending_and_active_courses(db):
     active_count = db.query(CourseOccurrence).filter_by(course_id=active.id).count()
     pending_count = db.query(CourseOccurrence).filter_by(course_id=pending.id).count()
     assert active_count > 0
-    assert pending_count > 0
+    assert pending_count == 0
     assert len(first) == active_count + pending_count
 
 

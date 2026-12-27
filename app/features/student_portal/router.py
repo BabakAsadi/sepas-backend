@@ -72,7 +72,7 @@ def schedule(current: dict = Depends(get_current_student), db: Session = Depends
         relevant = [e for e in enrollments if e.course_id == item.course_id]
         if not any((e.end_date is None or e.end_date >= item.effective_from) and (item.effective_until is None or e.start_date <= item.effective_until) for e in relevant):
             continue
-        recurring_rows.append({"id": item.id, "course_id": item.course_id, "course_title": item.course.title, "teacher_name": f"{item.teacher.first_name} {item.teacher.last_name}", "classroom_name": item.classroom.name, "weekday": item.weekday, "start_time": item.start_time, "end_time": item.end_time, "effective_from": item.effective_from.isoformat(), "effective_until": item.effective_until.isoformat() if item.effective_until else None})
+        recurring_rows.append({"id": item.id, "course_id": item.course_id, "course_title": item.course.title, "teacher_id": item.teacher_id, "teacher_name": f"{item.teacher.first_name} {item.teacher.last_name}", "classroom_name": item.classroom.name, "weekday": item.weekday, "start_time": item.start_time, "end_time": item.end_time, "effective_from": item.effective_from.isoformat(), "effective_until": item.effective_until.isoformat() if item.effective_until else None})
     occurrences = db.query(CourseOccurrence).filter(CourseOccurrence.course_id.in_(course_ids)).order_by(CourseOccurrence.session_date, CourseOccurrence.start_time).all()
     valid_occurrences = []
     for item in occurrences:

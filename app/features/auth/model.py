@@ -19,6 +19,7 @@ def utcnow_naive() -> datetime:
 
 class User(Base):
     __tablename__ = "users"
+    avatar = Column(String(48), nullable=True)
     __table_args__ = (
         CheckConstraint(
             "role IN ('admin', 'teacher', 'student')",
