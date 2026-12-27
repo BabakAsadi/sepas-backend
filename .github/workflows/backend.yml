@@ -2,11 +2,9 @@ name: Backend CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
@@ -15,22 +13,16 @@ jobs:
   ci:
     name: Test Backend
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-
       - name: Install dependencies
         run: |
           python -m pip install -r requirements.txt
           python -m pip install pytest==9.1.1
-
       - name: Run tests
         env:
           ADMIN_PASSWORD: test-admin-password
@@ -40,11 +32,20 @@ jobs:
     name: Deploy to VPS
     runs-on: ubuntu-latest
     needs: ci
-
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
+    concurrency:
+      group: sepas-backend-production
+      cancel-in-progress: false
     steps:
-      - name: Deploy through SSH
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Prepare offline dependencies and deploy through SSH
+        shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -52,16 +53,72 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$work/key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$work/known_hosts"
+          unset VPS_SSH_KEY
+          remote=(ssh -T -i "$work/key" -p "$VPS_SSH_PORT"
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$work/known_hosts" "$VPS_USER@$VPS_HOST")
 
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
+          # Determine the Linux wheel tags on the actual target before deployment.
+          target=$("${remote[@]}" 'set -e; test "$(uname -s)" = Linux; uname -m; getconf GNU_LIBC_VERSION')
+          arch=$(head -n1 <<<"$target")
+          libc=$(tail -n1 <<<"$target")
+          echo "Target: $arch / $libc / CPython 3.12"
+          case "$arch" in
+            x86_64|aarch64) ;;
+            *) echo "::error::Unsupported VPS architecture: $arch"; exit 1 ;;
+          esac
+          if [[ ! "$libc" =~ ^glibc[[:space:]]2\.([0-9]+)$ ]]; then
+            echo "::error::Expected a Linux VPS with glibc"; exit 1
+          fi
+          minor=${BASH_REMATCH[1]}
+          if (( minor < 17 )); then echo "::error::glibc is too old"; exit 1; fi
+          platforms=()
+          for ((v=minor; v>=17; v--)); do
+            platforms+=(--platform "manylinux_2_${v}_${arch}")
+          done
+          platforms+=(--platform "manylinux2014_${arch}")
+          if [[ "$arch" == x86_64 ]]; then
+            platforms+=(--platform manylinux2010_x86_64 --platform manylinux1_x86_64)
+          fi
 
-          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
+          bundle="$work/bundle"
+          mkdir -p "$bundle/wheels"
+          cp requirements.txt "$bundle/"
+          python -m pip download --only-binary=:all: --implementation cp \
+            --python-version 3.12 --abi cp312 "${platforms[@]}" \
+            --dest "$bundle/wheels" -r requirements.txt
+          python -m pip install --dry-run --ignore-installed --no-index \
+            --only-binary=:all: --implementation cp --python-version 3.12 --abi cp312 \
+            "${platforms[@]}" --find-links "$bundle/wheels" -r requirements.txt
 
-          ssh -i ~/.ssh/id_ed25519 \
-            -p "$VPS_SSH_PORT" \
-            "$VPS_USER@$VPS_HOST" \
-            "/usr/local/bin/deploy-backend"
+          cat > "$bundle/run.sh" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          sha256sum --check SHA256SUMS
+          export PIP_FIND_LINKS="$1/wheels"
+          export PIP_NO_INDEX=1
+          export PIP_DISABLE_PIP_VERSION_CHECK=1
+          # If the VPS exposes a system pip, check its native wheel compatibility too.
+          if command -v python3.12 >/dev/null && python3.12 -m pip install --help 2>/dev/null | grep -q -- '--dry-run'; then
+            python3.12 -m pip install --dry-run --ignore-installed -r requirements.txt
+          fi
+          cd "$HOME"
+          echo "Starting existing deployment with offline pip dependencies"
+          /usr/local/bin/deploy-backend
+          REMOTE
+          (cd "$bundle" && sha256sum requirements.txt wheels/*.whl > SHA256SUMS)
+          tar -C "$bundle" -czf - . | "${remote[@]}" '
+            set -eu
+            umask 077
+            stage=$(mktemp -d)
+            cleanup() { rm -rf -- "$stage"; }
+            trap cleanup EXIT
+            tar -xzf - -C "$stage"
+            bash "$stage/run.sh" "$stage"
+          '
