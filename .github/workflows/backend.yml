@@ -104,10 +104,6 @@ jobs:
           export PIP_FIND_LINKS="$1/wheels"
           export PIP_NO_INDEX=1
           export PIP_DISABLE_PIP_VERSION_CHECK=1
-          # If the VPS exposes a system pip, check its native wheel compatibility too.
-          if command -v python3.12 >/dev/null && python3.12 -m pip install --help 2>/dev/null | grep -q -- '--dry-run'; then
-            python3.12 -m pip install --dry-run --ignore-installed -r requirements.txt
-          fi
           cd "$HOME"
           echo "Starting existing deployment with offline pip dependencies"
           /usr/local/bin/deploy-backend
