@@ -10,7 +10,8 @@ def last_saturday():
     return today - timedelta(days=(today.weekday() - 5) % 7)
 
 
-def setup_enrollment_and_occurrence(client, enrollment_start=None):
+def setup_enrollment_and_occurrence(client, enrollment_start=None, *, scheduled_date=None):
+    scheduled_date = scheduled_date or last_saturday()
     lesson = client.post("/api/lessons", headers=ADMIN_HEADERS, json={
         "name": "ریاضی", "grade": "دهم", "field": "ریاضی"
     }).json()
@@ -18,7 +19,7 @@ def setup_enrollment_and_occurrence(client, enrollment_start=None):
         "title": "ریاضی دهم",
         "lesson_id": lesson["id"],
         "price_per_session": 500000,
-        "start_date": last_saturday().isoformat(),
+        "start_date": scheduled_date.isoformat(),
         "status": "active",
     }).json()
     student = client.post("/api/students", headers=ADMIN_HEADERS, json={
@@ -44,21 +45,21 @@ def setup_enrollment_and_occurrence(client, enrollment_start=None):
         "weekday": "شنبه",
         "start_time": "16:00",
         "end_time": "17:30",
-        "effective_from": last_saturday().isoformat(),
-        "effective_until": None,
+        "effective_from": scheduled_date.isoformat(),
+        "effective_until": scheduled_date.isoformat(),
     })
     assert schedule.status_code == 201, schedule.text
 
     enrollment = client.post("/api/course-enrollments", headers=ADMIN_HEADERS, json={
         "student_id": student["id"],
         "course_id": course["id"],
-        "start_date": (enrollment_start or last_saturday()).isoformat(),
+        "start_date": (enrollment_start or scheduled_date).isoformat(),
         "end_date": None,
     })
     assert enrollment.status_code == 201, enrollment.text
 
     generated = client.post("/api/course-occurrences/generate", headers=ADMIN_HEADERS, json={
-        "through_date": date.today().isoformat()
+        "through_date": scheduled_date.isoformat()
     })
     assert generated.status_code == 201, generated.text
     assert generated.json()["created_count"] == 1
@@ -101,9 +102,11 @@ def test_cancelled_occurrence_is_not_billable(client):
 
 
 def test_moved_occurrence_uses_actual_session_date_for_enrollment(client):
-    moved_date = last_saturday() + timedelta(days=2)
+    # Keep both the scheduled Saturday and the moved Monday in the past.
+    scheduled_date = date(2024, 1, 6)
+    moved_date = scheduled_date + timedelta(days=2)
     _, _, enrollment, occurrence = setup_enrollment_and_occurrence(
-        client, enrollment_start=moved_date
+        client, enrollment_start=moved_date, scheduled_date=scheduled_date
     )
     moved = client.patch(
         f"/api/course-occurrences/{occurrence['id']}/status",
@@ -119,7 +122,7 @@ def test_moved_occurrence_uses_actual_session_date_for_enrollment(client):
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["billable_session_count"] == 1
-    assert data["sessions"][0]["scheduled_date"] == last_saturday().isoformat()
+    assert data["sessions"][0]["scheduled_date"] == scheduled_date.isoformat()
     assert data["sessions"][0]["session_date"] == moved_date.isoformat()
 
 
